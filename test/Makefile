@@ -7,11 +7,15 @@ BUILD   := build
 
 .PHONY: all clean
 
-all: $(BUILD)/test_watering
+all: $(BUILD)/test_watering $(BUILD)/test_lighting
 	./$(BUILD)/test_watering
+	./$(BUILD)/test_lighting
 
 $(BUILD)/test_watering: test_watering.c ../Core/Src/watering.c ../Core/Inc/watering.h ../Core/Inc/pump.h ../Core/Inc/config.h | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ test_watering.c ../Core/Src/watering.c
+
+$(BUILD)/test_lighting: test_lighting.c ../Core/Src/lighting.c ../Core/Inc/lighting.h ../Core/Inc/led.h ../Core/Inc/config.h | $(BUILD)
+	$(CC) $(CFLAGS) -o $@ test_lighting.c ../Core/Src/lighting.c
 
 $(BUILD):
 	mkdir -p $(BUILD)
