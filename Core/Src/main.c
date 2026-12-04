@@ -95,27 +95,46 @@ static const char *watering_state_str(watering_state_t s)
 }
 
 /*
- * 급수 흐름 (FR-01, FR-04, FR-05, FR-11, FR-12, SR-02, SR-03)
- * SOIL_READ_PERIOD_MS마다 토양 센서 측정 → watering 판단 → 측정 주기 로그 한 줄
- * 로그 형식은 FR-07(SD카드) 도입 시 그대로 옮길 수 있게 한 줄로 유지
+ * 최근 측정값 (측정 주기 로그 한 줄용, FR-07)
+ * 급수·보광 흐름이 측정할 때마다 갱신하고 log_print()가 한 줄로 모아 출력한다.
+ * 센서 에러 시 값은 드라이버가 건드리지 않아 마지막 정상값이 남고, 에러는 status로 표시한다.
  */
-static void watering_task(uint32_t now_ms)
+typedef struct
+{
+  uint8_t      moisture;      /* 토양 습도(%) */
+  uint16_t     soil_raw;      /* 토양 ADC 원시값 (RANGE 에러 시 순간값, FR-11 확인용) */
+  app_status_t soil_status;
+  uint16_t     lux;           /* 조도(lx) */
+  app_status_t light_status;
+} sensor_snapshot_t;
+
+static sensor_snapshot_t latest = {
+  .soil_status  = APP_ERR_NOT_READY,   /* 첫 측정 전 */
+  .light_status = APP_ERR_NOT_READY,
+};
+
+/*
+ * 급수 흐름 (FR-01, FR-04, FR-05, FR-11, FR-12, SR-02, SR-03)
+ * SOIL_READ_PERIOD_MS마다 토양 센서 측정 → watering 판단. 급수 상태가 바뀌면 [WATER] 로그
+ * 반환값: 이번 호출에서 측정했으면 true (측정 주기 로그 출력 시점)
+ */
+static bool watering_task(uint32_t now_ms)
 {
   static uint32_t last_read_ms = 0;
   static bool     first_read   = true;
-  static uint8_t  moisture     = 0;   /* 에러 시에는 마지막 정상값 유지 (로그용) */
   static watering_state_t last_state = WATERING_IDLE;
 
   if (!first_read && (uint32_t)(now_ms - last_read_ms) < SOIL_READ_PERIOD_MS)
   {
-    return;
+    return false;
   }
   first_read = false;
   last_read_ms = now_ms;
 
   uint16_t raw = 0;
-  app_status_t soil_status = soil_sensor_read(&raw, &moisture);
-  watering_update(soil_status, moisture, now_ms);
+  latest.soil_status = soil_sensor_read(&raw, &latest.moisture);
+  latest.soil_raw = raw;
+  watering_update(latest.soil_status, latest.moisture, now_ms);
 
   watering_state_t state = watering_get_state();
   if (state != last_state)
@@ -123,31 +142,46 @@ static void watering_task(uint32_t now_ms)
     printf("[WATER] %s -> %s\r\n", watering_state_str(last_state), watering_state_str(state));
     last_state = state;
   }
-
-  printf("[LOG] t=%lu soil=%u%% raw=%u (%s) water=%s pump=%s\r\n",
-         (unsigned long)now_ms, (unsigned)moisture, (unsigned)raw,
-         app_status_str(soil_status), watering_state_str(state),
-         pump_is_running() ? "ON" : "OFF");
+  return true;
 }
 
 /*
  * 보광 흐름 (FR-03, FR-06, FR-10)
- * LIGHT_READ_PERIOD_MS마다 조도 측정 → lighting 판단 → LED 출력, 측정마다 로그 한 줄
+ * LIGHT_READ_PERIOD_MS마다 조도 측정 → lighting 판단 → LED 출력. LED 상태가 바뀌면 [LIGHT] 로그
  * 조도 에러는 LED 상태만 유지하고 급수에는 영향 없음 (SR-02)
  */
 static void lighting_task(uint32_t now_ms)
 {
+  static bool last_led_on = false;   /* led_init() 직후 OFF (SR-01) */
+
   if (!light_sensor_period_elapsed(now_ms))
   {
     return;
   }
 
-  uint16_t lux = 0;
-  app_status_t light_status = light_sensor_read(&lux);
-  lighting_update(light_status, lux);
+  latest.light_status = light_sensor_read(&latest.lux);   /* 실패 시 lux는 이전값 유지 */
+  lighting_update(latest.light_status, latest.lux);       /* 에러면 lux를 보지 않음 (FR-10) */
 
-  printf("[LIGHT] t=%lu lux=%u (%s) led=%s\r\n",
-         (unsigned long)now_ms, (unsigned)lux, app_status_str(light_status),
+  bool led_on = led_is_on();
+  if (led_on != last_led_on)
+  {
+    printf("[LIGHT] LED %s -> %s\r\n", last_led_on ? "ON" : "OFF", led_on ? "ON" : "OFF");
+    last_led_on = led_on;
+  }
+}
+
+/*
+ * 측정 주기 로그 한 줄 (FR-07: 습도·조도·펌프·LED 상태)
+ * 토양 측정 주기마다 출력하고, 조도는 가장 최근 측정값(LIGHT_READ_PERIOD_MS 이내)을 쓴다.
+ * SD카드 로깅(FatFs) 도입 시 이 함수의 출력 대상만 바꾸면 된다.
+ */
+static void log_print(uint32_t now_ms)
+{
+  printf("[LOG] t=%lu soil=%u%% raw=%u (%s) water=%s pump=%s lux=%u (%s) led=%s\r\n",
+         (unsigned long)now_ms,
+         (unsigned)latest.moisture, (unsigned)latest.soil_raw, app_status_str(latest.soil_status),
+         watering_state_str(watering_get_state()), pump_is_running() ? "ON" : "OFF",
+         (unsigned)latest.lux, app_status_str(latest.light_status),
          led_is_on() ? "ON" : "OFF");
 }
 /* USER CODE END 0 */
@@ -234,9 +268,14 @@ int main(void)
 
     /* 펌프 OFF 타이밍은 매 루프 확인 (FR-04, PUMP_MAX_ON_MS 상한) */
     pump_update(now_ms);
-    watering_task(now_ms);
-
+    bool measured = watering_task(now_ms);
     lighting_task(now_ms);
+
+    /* 측정 주기마다 로그 한 줄 (FR-07) */
+    if (measured)
+    {
+      log_print(now_ms);
+    }
 
     /* 워치독 리프레시: 루프가 2초 이상 멈추면 IWDG 리셋 발생 */
     watchdog_kick();
