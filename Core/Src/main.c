@@ -33,6 +33,9 @@
 #include "soil_sensor.h"
 #include "pump.h"
 #include "watering.h"
+#include "light_sensor.h"
+#include "lighting.h"
+#include "led.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -126,6 +129,27 @@ static void watering_task(uint32_t now_ms)
          app_status_str(soil_status), watering_state_str(state),
          pump_is_running() ? "ON" : "OFF");
 }
+
+/*
+ * 보광 흐름 (FR-03, FR-06, FR-10)
+ * LIGHT_READ_PERIOD_MS마다 조도 측정 → lighting 판단 → LED 출력, 측정마다 로그 한 줄
+ * 조도 에러는 LED 상태만 유지하고 급수에는 영향 없음 (SR-02)
+ */
+static void lighting_task(uint32_t now_ms)
+{
+  if (!light_sensor_period_elapsed(now_ms))
+  {
+    return;
+  }
+
+  uint16_t lux = 0;
+  app_status_t light_status = light_sensor_read(&lux);
+  lighting_update(light_status, lux);
+
+  printf("[LIGHT] t=%lu lux=%u (%s) led=%s\r\n",
+         (unsigned long)now_ms, (unsigned)lux, app_status_str(light_status),
+         led_is_on() ? "ON" : "OFF");
+}
 /* USER CODE END 0 */
 
 /**
@@ -162,8 +186,9 @@ int main(void)
   MX_I2C1_Init();
   MX_SPI2_Init();
   /* USER CODE BEGIN 2 */
-  /* SR-01: 다른 초기화보다 먼저 펌프 OFF 확정 */
+  /* SR-01: 다른 초기화보다 먼저 펌프·LED OFF 확정 */
   pump_init();
+  led_init();
 
   uart_printf_init();
   printf("\r\n[BOOT] plant monitor start\r\n");
@@ -173,6 +198,12 @@ int main(void)
     printf("[SOIL] init failed\r\n");   /* 측정 실패는 watering이 SENSOR_ERROR로 처리 (SR-02) */
   }
   watering_init();
+
+  if (light_sensor_init(HAL_GetTick()) != APP_OK)
+  {
+    printf("[LIGHT] init failed\r\n");  /* 측정 실패는 lighting이 LED 상태 유지로 처리 (FR-10) */
+  }
+  lighting_init();
 
   /* 리셋 원인 확인 + 연속 IWDG 리셋 횟수 갱신 (watchdog_start보다 먼저) */
   watchdog_check_reset_cause();
@@ -205,7 +236,7 @@ int main(void)
     pump_update(now_ms);
     watering_task(now_ms);
 
-    /* TODO: 보광 흐름 (light_sensor → lighting → led)은 조도 센서 API 정리 후 연결 (상진) */
+    lighting_task(now_ms);
 
     /* 워치독 리프레시: 루프가 2초 이상 멈추면 IWDG 리셋 발생 */
     watchdog_kick();
