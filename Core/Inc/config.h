@@ -44,5 +44,6 @@
 
 /* ---- 하드웨어 극성 ---- */
 #define PUMP_RELAY_ACTIVE_LOW      1       /* SR-01 Low 트리거 확인(S8550 PNP), PA8 오픈 드레인 + 5V 풀업 */
+#define GROW_LED_ACTIVE_LOW        0       /* SR-01 PA9 푸시풀, High=ON 가정 (TBD: LED 회로 확정 후 확인) */
 
 #endif /* CONFIG_H */
