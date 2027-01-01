@@ -13,10 +13,11 @@ SD_VENDOR := ../FATFS/App/fatfs.c $(FATFS_SRC)/ff.c $(FATFS_SRC)/diskio.c $(FATF
 
 .PHONY: all clean
 
-all: $(BUILD)/test_watering $(BUILD)/test_lighting $(BUILD)/test_sd_logger
+all: $(BUILD)/test_watering $(BUILD)/test_lighting $(BUILD)/test_sd_logger $(BUILD)/test_light_sensor
 	./$(BUILD)/test_watering
 	./$(BUILD)/test_lighting
 	./$(BUILD)/test_sd_logger
+	./$(BUILD)/test_light_sensor
 
 $(BUILD)/test_watering: test_watering.c ../Core/Src/watering.c ../Core/Inc/watering.h ../Core/Inc/pump.h ../Core/Inc/config.h | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ test_watering.c ../Core/Src/watering.c
@@ -28,6 +29,10 @@ $(BUILD)/test_lighting: test_lighting.c ../Core/Src/lighting.c ../Core/Inc/light
 $(BUILD)/test_sd_logger: $(SD_OWN) $(SD_VENDOR) $(wildcard stubs/*.h) ../Core/Inc/sd_logger.h ../Core/Inc/sd_spi.h ../Core/Inc/config.h ../FATFS/Target/ffconf.h | $(BUILD)
 	$(CC) $(SD_CFLAGS) -w -r -o $(BUILD)/fatfs_host.o $(SD_VENDOR)
 	$(CC) $(SD_CFLAGS) -Wall -Wextra -Werror -o $@ $(SD_OWN) $(BUILD)/fatfs_host.o
+
+# HAL 헤더(i2c.h)만 stubs_light/의 가짜로 대체 (Core/Inc보다 먼저 와야 함)
+$(BUILD)/test_light_sensor: test_light_sensor.c stubs_light/i2c.h ../Core/Src/light_sensor.c ../Core/Inc/light_sensor.h ../Core/Inc/config.h | $(BUILD)
+	$(CC) -Istubs_light $(CFLAGS) -o $@ test_light_sensor.c ../Core/Src/light_sensor.c
 
 $(BUILD):
 	mkdir -p $(BUILD)
