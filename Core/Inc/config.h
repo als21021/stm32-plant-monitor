@@ -39,6 +39,9 @@
 #define SD_INIT_TIMEOUT_MS         1000U   /* ACMD41 카드 준비 대기 상한 (규격 권장 1초) [명세서 미정] */
 #define SD_RW_TIMEOUT_MS           500U    /* 블록 읽기·쓰기 응답·바쁨 대기 상한 (규격: 읽기 100ms, 쓰기 250~500ms) [명세서 미정] */
 #define SD_SPI_FAST_PRESCALER      SPI_BAUDRATEPRESCALER_8   /* 초기화 후 SPI 속도: APB1 50MHz / 8 = 6.25MHz (TBD: 브레드보드 배선 안정성 확인) */
+#define SD_LOG_FILE                "LOG.CSV"   /* 로그 파일 이름 (LFN 미사용이라 8.3 형식만 가능) [명세서 미정] */
+#define SD_SYNC_LINES              10U     /* 이 줄 수마다 카드에 확정 저장(f_sync) [명세서 미정] */
+#define SD_RETRY_PERIOD_MS         10000U  /* FR-13 카드 이상 시 재마운트 시도 주기 [명세서 미정] */
 
 /* ---- 통신 ---- */
 #define MAX_RETRY                  3U      /* FR-08 I2C 재시도 횟수 (TBD) */

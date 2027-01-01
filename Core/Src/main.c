@@ -37,6 +37,7 @@
 #include "light_sensor.h"
 #include "lighting.h"
 #include "led.h"
+#include "sd_logger.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -46,6 +47,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+/* CSV 열 순서는 log_csv()의 출력 형식과 맞출 것 (FR-07) */
+#define LOG_CSV_HEADER    "t_ms,soil_pct,soil_raw,soil_status,water,pump,lux,light_status,led"
+#define LOG_CSV_LINE_MAX  96U   /* 가장 긴 줄 약 75자 + 여유 */
 
 /* USER CODE END PD */
 
@@ -174,7 +178,7 @@ static void lighting_task(uint32_t now_ms)
 /*
  * 측정 주기 로그 한 줄 (FR-07: 습도·조도·펌프·LED 상태)
  * 토양 측정 주기마다 출력하고, 조도는 가장 최근 측정값(LIGHT_READ_PERIOD_MS 이내)을 쓴다.
- * SD카드 로깅(FatFs) 도입 시 이 함수의 출력 대상만 바꾸면 된다.
+ * 사람이 보는 UART 출력용. SD카드에는 log_csv()가 같은 값을 CSV로 남긴다.
  */
 static void log_print(uint32_t now_ms)
 {
@@ -184,6 +188,42 @@ static void log_print(uint32_t now_ms)
          watering_state_str(watering_get_state()), pump_is_running() ? "ON" : "OFF",
          (unsigned)latest.lux, app_status_str(latest.light_status),
          led_is_on() ? "ON" : "OFF");
+}
+
+/* 측정 주기 로그를 SD카드에 CSV 한 줄로 저장 (FR-07). 실패해도 제어는 계속 (FR-13) */
+static void log_csv(uint32_t now_ms)
+{
+  char line[LOG_CSV_LINE_MAX];
+
+  (void)snprintf(line, sizeof(line), "%lu,%u,%u,%s,%s,%s,%u,%s,%s",
+                 (unsigned long)now_ms,
+                 (unsigned)latest.moisture, (unsigned)latest.soil_raw, app_status_str(latest.soil_status),
+                 watering_state_str(watering_get_state()), pump_is_running() ? "ON" : "OFF",
+                 (unsigned)latest.lux, app_status_str(latest.light_status),
+                 led_is_on() ? "ON" : "OFF");
+  (void)sd_logger_write(line, now_ms);
+}
+
+/*
+ * SD카드 복구 흐름 (FR-13)
+ * 로깅 불가 상태면 주기적으로 재마운트. 상태가 바뀌면 [SD] 로그
+ */
+static void sd_task(uint32_t now_ms)
+{
+  static bool last_ready = true;   /* 부팅 때 카드가 없으면 첫 호출에서 로그가 나가도록 */
+
+  /* 재마운트는 블로킹이 있어 펌프 OFF 시점을 늦출 수 있으므로 펌프가 꺼져 있을 때만 (FR-04) */
+  if (!pump_is_running())
+  {
+    sd_logger_update(now_ms);
+  }
+
+  bool ready = sd_logger_is_ready();
+  if (ready != last_ready)
+  {
+    printf("[SD] logging %s\r\n", ready ? "resumed" : "stopped");
+    last_ready = ready;
+  }
 }
 /* USER CODE END 0 */
 
@@ -241,6 +281,10 @@ int main(void)
   }
   lighting_init();
 
+  /* 카드가 없어도 부팅은 계속 (FR-13). 블로킹이 있어 watchdog_start보다 먼저 */
+  app_status_t sd_status = sd_logger_init(LOG_CSV_HEADER, HAL_GetTick());
+  printf("[SD] init %s\r\n", app_status_str(sd_status));
+
   /* 리셋 원인 확인 + 연속 IWDG 리셋 횟수 갱신 (watchdog_start보다 먼저) */
   watchdog_check_reset_cause();
   if (watchdog_was_iwdg_reset())
@@ -277,7 +321,9 @@ int main(void)
     if (measured)
     {
       log_print(now_ms);
+      log_csv(now_ms);
     }
+    sd_task(now_ms);
 
     /* 워치독 리프레시: 루프가 2초 이상 멈추면 IWDG 리셋 발생 */
     watchdog_kick();

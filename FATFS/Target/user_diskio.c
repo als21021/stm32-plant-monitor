@@ -35,13 +35,27 @@
 /* Includes ------------------------------------------------------------------*/
 #include <string.h>
 #include "ff_gen_drv.h"
+#include "sd_spi.h"   /* 실제 카드 접근은 전부 sd_spi.c가 담당 (FR-07) */
 
 /* Private typedef -----------------------------------------------------------*/
 /* Private define ------------------------------------------------------------*/
 
 /* Private variables ---------------------------------------------------------*/
-/* Disk status */
-static volatile DSTATUS Stat = STA_NOINIT;
+/* 카드 상태는 sd_spi.c가 관리한다 (통신 실패 시 NOINIT으로 바뀜, FR-13) */
+static DSTATUS disk_state(void)
+{
+  return sd_spi_is_ready() ? 0U : STA_NOINIT;
+}
+
+static DRESULT to_dresult(app_status_t status)
+{
+  switch (status)
+  {
+  case APP_OK:            return RES_OK;
+  case APP_ERR_NOT_READY: return RES_NOTRDY;
+  default:                return RES_ERROR;
+  }
+}
 
 /* USER CODE END DECL */
 
@@ -81,8 +95,9 @@ DSTATUS USER_initialize (
 )
 {
   /* USER CODE BEGIN INIT */
-    Stat = STA_NOINIT;
-    return Stat;
+    (void)pdrv;   /* 드라이브는 SD카드 하나뿐 */
+    (void)sd_spi_init();
+    return disk_state();
   /* USER CODE END INIT */
 }
 
@@ -96,8 +111,8 @@ DSTATUS USER_status (
 )
 {
   /* USER CODE BEGIN STATUS */
-    Stat = STA_NOINIT;
-    return Stat;
+    (void)pdrv;
+    return disk_state();
   /* USER CODE END STATUS */
 }
 
@@ -117,7 +132,8 @@ DRESULT USER_read (
 )
 {
   /* USER CODE BEGIN READ */
-    return RES_OK;
+    (void)pdrv;
+    return to_dresult(sd_spi_read_blocks(buff, sector, count));
   /* USER CODE END READ */
 }
 
@@ -138,8 +154,8 @@ DRESULT USER_write (
 )
 {
   /* USER CODE BEGIN WRITE */
-  /* USER CODE HERE */
-    return RES_OK;
+    (void)pdrv;
+    return to_dresult(sd_spi_write_blocks(buff, sector, count));
   /* USER CODE END WRITE */
 }
 #endif /* _USE_WRITE == 1 */
@@ -159,8 +175,10 @@ DRESULT USER_ioctl (
 )
 {
   /* USER CODE BEGIN IOCTL */
-    DRESULT res = RES_ERROR;
-    return res;
+    (void)pdrv;
+    (void)buff;
+    /* 섹터 수·크기 조회는 f_mkfs(포맷)에서만 필요. 포맷은 PC에서 하므로 지원하지 않는다 */
+    return (cmd == CTRL_SYNC) ? to_dresult(sd_spi_sync()) : RES_PARERR;
   /* USER CODE END IOCTL */
 }
 #endif /* _USE_IOCTL == 1 */
