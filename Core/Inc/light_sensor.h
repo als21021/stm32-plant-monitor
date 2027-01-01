@@ -30,6 +30,7 @@
  *         시작 시각만 기록함 (대기는 light_sensor_period_elapsed가 처리)
  * @param  now_ms: 현재 시각 (HAL_GetTick() 값을 호출자가 넘김)
  * @retval APP_OK: 성공, APP_ERR_TIMEOUT: I2C 타임아웃, APP_ERR_COMM: 그 외 I2C 실패
+ *         (실패해도 이후 light_sensor_read()가 자동으로 복구를 시도함)
  */
 app_status_t light_sensor_init(uint32_t now_ms);
 
@@ -44,9 +45,13 @@ app_status_t light_sensor_init(uint32_t now_ms);
 bool light_sensor_period_elapsed(uint32_t now_ms);
 
 /**
- * @brief  현재 조도 값 읽기
+ * @brief  현재 조도 값 읽기 (통신 실패 시 자동 복구 포함)
+ * @note   light_sensor_period_elapsed()가 true일 때 호출.
+ *         한 번 실패하면 다음 호출부터 I2C 버스와 센서를 다시 초기화하고,
+ *         성공하면 LIGHT_MEASURE_WAIT_MS 뒤부터 정상 값을 읽음 (리셋 불필요)
  * @param  lux: 읽은 조도 값(lx)을 저장할 변수의 포인터
- * @retval APP_OK: 성공, APP_ERR_TIMEOUT: I2C 타임아웃, APP_ERR_COMM: 그 외 I2C 실패
+ * @retval APP_OK: 성공, APP_ERR_TIMEOUT: I2C 타임아웃, APP_ERR_COMM: 그 외 I2C 실패,
+ *         APP_ERR_NOT_READY: 방금 복구되어 첫 측정 대기 중
  *         (실패 시 *lux는 변경되지 않음)
  */
 app_status_t light_sensor_read(uint16_t *lux);
